@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fstream>
+#include <string>
 
 #include "token.h"
 
@@ -13,6 +14,16 @@ extern Token token;              // current token from lexer()
 extern std::ifstream inputFile;  // source file being parsed
 extern std::ofstream outputFile; // output file for tokens and production rules
 extern bool printRules;          // switch: true = print tokens and production rules
+
+// Assignment 3 tables and parser results
+bool insert_symbol(const std::string& name, const std::string& type); // false if already declared
+int get_address(const std::string& name, std::string& type); // -1 if undeclared
+int gen_instr(const std::string& opcode, const std::string& operand = "");
+void back_patch(int jumpAddress, int targetAddress);
+void print_tables(std::ostream& out);
+extern int instr_address;        // next instruction number
+extern std::string expressionType;
+extern int conditionJump;        // jump emitted by the last condition
 
 // ---- Person 1: R1 - R10 (parser_p1.cpp) ----
 void rat26f();                    // R1

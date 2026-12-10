@@ -30,7 +30,7 @@ To turn off the token and rule printing, set `bool printRules = false;` in
 Open the project folder in VS Code, choose **Terminal > New Terminal**, and run:
 
 ```powershell
-g++ -std=c++17 -Wall -Wextra -static main.cpp identifier.cpp numbers.cpp lexer.cpp parser_p1.cpp parser_p2.cpp parser_p3.cpp -o rat26f_lexer.exe
+g++ -std=c++17 -Wall -Wextra -static main.cpp identifier.cpp numbers.cpp lexer.cpp parser_p1.cpp parser_p2.cpp parser_p3.cpp tables.cpp -o rat26f_lexer.exe
 ```
 
 You need a C++17-compatible GCC compiler. If `g++` is not recognized, make sure

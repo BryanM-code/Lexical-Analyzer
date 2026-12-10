@@ -1,6 +1,4 @@
-// Person 3: rules R20 - R28
-// Print, Scan, While, Condition, Relop and arithmetic expressions.
-
+// Rat26F parser rules R20 through R28.
 #include "parser.h"
 #include "lexer.h"
 
@@ -8,11 +6,17 @@
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <string>
 
-// ---------------- Small helpers used only in this file ----------------
+std::string expressionType;
+int conditionJump = 0;
 
-// Read the next token into 'token' and print it (if the switch is on).
+static const std::map<std::string, std::string> comparisonOpcodes = {
+    {"==", "EQU"}, {"!=", "NEQ"}, {">", "GRT"},
+    {"<", "LES"}, {">=", "GEQ"}, {"<=", "LEQ"}
+};
+
 static void nextToken()
 {
     token = lexer(inputFile);
@@ -23,7 +27,6 @@ static void nextToken()
     }
 }
 
-// Print a production rule (if the switch is on).
 static void printRule(const std::string& rule)
 {
     if (printRules) {
@@ -31,7 +34,6 @@ static void printRule(const std::string& rule)
     }
 }
 
-// The current lexeme in lowercase, because keywords are not case sensitive (WHILE = while).
 static std::string lowercaseLexeme()
 {
     std::string lexeme = token.lexeme;
@@ -42,12 +44,11 @@ static std::string lowercaseLexeme()
     return lexeme;
 }
 
-// Print a syntax error to the output file and the screen, then stop the program.
-static void syntaxError(const std::string& expected)
+[[noreturn]] static void reportError(const std::string& message)
 {
-    // line number: count the newlines from the start of the file up to the current position
     inputFile.clear();
     std::streampos position = inputFile.tellg();
+    // Count lines up to the current token.
     inputFile.seekg(0);
     int line = 1;
     char ch;
@@ -56,22 +57,17 @@ static void syntaxError(const std::string& expected)
             line++;
         }
     }
-
-    std::string found;
-    if (token.type == "eof") {
-        found = "end of file";
-    } else {
-        found = token.type + " '" + token.lexeme + "'";
-    }
-
-    std::string message = "Syntax error at line " + std::to_string(line) +
-                          ": expected " + expected + " but found " + found;
-    outputFile << "\n" << message << "\n";
-    std::cerr << message << "\n";
+    outputFile << "\nLine " << line << ": " << message << std::endl;
+    std::cerr << "Line " << line << ": " << message << '\n';
     std::exit(1);
 }
 
-// If the current token is 'expected', move past it. Otherwise report a syntax error.
+static void syntaxError(const std::string& expected)
+{
+    std::string found = token.type == "eof" ? "end of file" : token.type + " '" + token.lexeme + "'";
+    reportError("Syntax error: expected " + expected + " but found " + found);
+}
+
 static void match(const std::string& expected)
 {
     if (lowercaseLexeme() == expected) {
@@ -81,9 +77,6 @@ static void match(const std::string& expected)
     }
 }
 
-// ---------------- Rule functions ----------------
-
-// R20. <Print> ::= put ( <Expression> ) ;
 void print()
 {
     printRule("<Print> -> put ( <Expression> ) ;");
@@ -92,45 +85,70 @@ void print()
     expression();
     match(")");
     match(";");
+    gen_instr("STDOUT", "");
 }
 
-// R21. <Scan> ::= get ( <IDs> ) ;
 void scan()
 {
     printRule("<Scan> -> get ( <IDs> ) ;");
     match("get");
     match("(");
-    ids();                 // Person 2 (R13)
+    while (true) {
+        if (token.type != "identifier") {
+            syntaxError("an identifier in get()");
+        }
+        std::string type;
+        int address = get_address(token.lexeme, type);
+        if (address < 0) {
+            reportError("Undeclared identifier '" + token.lexeme + "' in get()");
+        }
+        gen_instr("STDIN", "");
+        gen_instr("POPM", std::to_string(address));
+        nextToken();
+        if (token.lexeme != ",") {
+            break;
+        }
+        match(",");
+    }
     match(")");
     match(";");
 }
 
-// R22. <While> ::= while ( <Condition> ) <Statement>
 void whileStatement()
 {
     printRule("<While> -> while ( <Condition> ) <Statement>");
     match("while");
     match("(");
+    int loopStart = gen_instr("LABEL", "");
     condition();
+    // The loop body may contain another condition.
+    int exitJump = conditionJump;
     match(")");
-    statement();           // Person 2 (R15)
+    statement();
+    gen_instr("JUMP", std::to_string(loopStart));
+    back_patch(exitJump, instr_address);
 }
 
-// R23. <Condition> ::= <Expression> <Relop> <Expression>
 void condition()
 {
     printRule("<Condition> -> <Expression> <Relop> <Expression>");
     expression();
+    std::string leftType = expressionType;
+    std::string op = token.lexeme;
     relop();
     expression();
+    if (leftType != expressionType) {
+        reportError("Both sides of '" + op + "' must have matching types");
+    }
+    gen_instr(comparisonOpcodes.at(op), "");
+    conditionJump = gen_instr("JUMPZ", "");
 }
 
-// R24. <Relop> ::= == | != | > | < | <= | >=
 void relop()
 {
     std::string op = token.lexeme;
 
-    if (op == "==" || op == "!=" || op == ">" || op == "<" || op == "<=" || op == ">=") {
+    if (comparisonOpcodes.count(op)) {
         printRule("<Relop> -> " + op);
         nextToken();
     } else {
@@ -138,7 +156,6 @@ void relop()
     }
 }
 
-// R25. <Expression> ::= <Term> <Expression Prime>
 void expression()
 {
     printRule("<Expression> -> <Term> <Expression Prime>");
@@ -146,20 +163,26 @@ void expression()
     expressionPrime();
 }
 
-// R25. <Expression Prime> ::= + <Term> <Expression Prime> | - <Term> <Expression Prime> | <Empty>
 void expressionPrime()
 {
     if (token.lexeme == "+" || token.lexeme == "-") {
         printRule("<Expression Prime> -> " + token.lexeme + " <Term> <Expression Prime>");
+        std::string op = token.lexeme;
+        if (expressionType != "integer") {
+            reportError("Left operand of '" + op + "' must be an integer");
+        }
         nextToken();
         term();
+        if (expressionType != "integer") {
+            reportError("Right operand of '" + op + "' must be an integer");
+        }
+        gen_instr(op == "+" ? "ADD" : "SUB", "");
         expressionPrime();
     } else {
         printRule("<Expression Prime> -> ε");
     }
 }
 
-// R26. <Term> ::= <Factor> <Term Prime>
 void term()
 {
     printRule("<Term> -> <Factor> <Term Prime>");
@@ -167,41 +190,60 @@ void term()
     termPrime();
 }
 
-// R26. <Term Prime> ::= * <Factor> <Term Prime> | / <Factor> <Term Prime> | <Empty>
 void termPrime()
 {
     if (token.lexeme == "*" || token.lexeme == "/") {
         printRule("<Term Prime> -> " + token.lexeme + " <Factor> <Term Prime>");
+        std::string op = token.lexeme;
+        if (expressionType != "integer") {
+            reportError("Left operand of '" + op + "' must be an integer");
+        }
         nextToken();
         factor();
+        if (expressionType != "integer") {
+            reportError("Right operand of '" + op + "' must be an integer");
+        }
+        gen_instr(op == "*" ? "MUL" : "DIV", "");
         termPrime();
     } else {
         printRule("<Term Prime> -> ε");
     }
 }
 
-// R27. <Factor> ::= - <Primary> | <Primary>
 void factor()
 {
     if (token.lexeme == "-") {
         printRule("<Factor> -> - <Primary>");
         nextToken();
+        // Negate the value by subtracting it from zero.
+        gen_instr("PUSHI", "0");
         primary();
+        if (expressionType != "integer") {
+            reportError("Unary minus requires an integer");
+        }
+        gen_instr("SUB", "");
     } else {
         printRule("<Factor> -> <Primary>");
         primary();
     }
 }
 
-// R28. <Primary> ::= <Identifier> <Primary Prime> | <Integer> | ( <Expression> ) | <Real> | true | false
 void primary()
 {
     if (token.type == "identifier") {
-        printRule("<Primary> -> <Identifier> <Primary Prime>");
+        printRule("<Primary> -> <Identifier>");
+        std::string name = token.lexeme;
         nextToken();
         primaryPrime();
+        int address = get_address(name, expressionType);
+        if (address < 0) {
+            reportError("Undeclared identifier '" + name + "'");
+        }
+        gen_instr("PUSHM", std::to_string(address));
     } else if (token.type == "integer") {
         printRule("<Primary> -> <Integer>");
+        expressionType = "integer";
+        gen_instr("PUSHI", token.lexeme);
         nextToken();
     } else if (token.lexeme == "(") {
         printRule("<Primary> -> ( <Expression> )");
@@ -209,28 +251,21 @@ void primary()
         expression();
         match(")");
     } else if (token.type == "real") {
-        printRule("<Primary> -> <Real>");
-        nextToken();
-    } else if (lowercaseLexeme() == "true") {
-        printRule("<Primary> -> true");
-        nextToken();
-    } else if (lowercaseLexeme() == "false") {
-        printRule("<Primary> -> false");
+        reportError("Real literals are not allowed in simplified Rat26F");
+    } else if (lowercaseLexeme() == "true" || lowercaseLexeme() == "false") {
+        std::string value = lowercaseLexeme();
+        printRule("<Primary> -> " + value);
+        expressionType = "boolean";
+        gen_instr("PUSHI", value == "true" ? "1" : "0");
         nextToken();
     } else {
-        syntaxError("an identifier, integer, real, '(', true or false");
+        syntaxError("an identifier, integer, '(', true or false");
     }
 }
 
-// R28. <Primary Prime> ::= ( <IDs> ) | <Empty>
 void primaryPrime()
 {
     if (token.lexeme == "(") {
-        printRule("<Primary Prime> -> ( <IDs> )");
-        nextToken();
-        ids();             // Person 2 (R13)
-        match(")");
-    } else {
-        printRule("<Primary Prime> -> ε");
+        reportError("Function calls are not allowed in simplified Rat26F");
     }
 }

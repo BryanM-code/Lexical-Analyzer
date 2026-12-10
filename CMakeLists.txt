@@ -9,6 +9,7 @@ add_executable(rat26f_lexer
     parser_p1.cpp
     parser_p2.cpp
     parser_p3.cpp
+    tables.cpp
 )
 
 target_compile_features(rat26f_lexer PRIVATE cxx_std_17)
