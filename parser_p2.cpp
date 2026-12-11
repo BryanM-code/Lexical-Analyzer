@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <string>
 #include <sstream>
+#include <vector>
 
 namespace {
     // private helper
@@ -98,13 +99,25 @@ namespace {
         }
         advance();
     }
-    // the current token must be an identifier: move past it, or report a syntax error
-    void expectIdentifier() {
+    std::string expectIdentifier() {
         if (!isType("identifier")) {
             fail("an identifier");
         }
+        std::string name = token.lexeme;
         advance();
+        return name;
     }
+
+    void semanticFail(const std::string &message) {
+        std::ostringstream msg;
+        msg << "Line " << currentLine() << ": " << message;
+        outputFile << "\n" << msg.str() << std::endl;
+        std::cerr << msg.str() << "\n";
+        std::exit(1);
+    }
+
+    std::string declaredType;
+    std::vector<int> ifJumps;
 } // namespace
 
 
@@ -129,14 +142,21 @@ void declarationListPrime() {
 // R12. <Declaration> ::= <Qualifier> <IDs>
 void declaration() {
     rule("<Declaration> -> <Qualifier> <IDs>");
+    declaredType = lower(token.lexeme);
+    if (declaredType == "real") {
+        semanticFail("Real type is not allowed in simplified Rat2");
+    }
     qualifier();
     ids();
 }
 
 // R13. <IDs> ::= <Identifier> <IDs Prime>
 void ids() {
-    rule("<IDs> -> <Identifier> <IDs Prime>");
-    expectIdentifier();
+    rule("<IDs -> <Identifier> <IDs Prime>");
+    std::string name = expectIdentifier();
+    if(!insert_symbol(name, declaredType)) {
+        semanticFail("Identifier '" + name + "' is already declared");
+    }
     idsPrime();
 }
 
@@ -207,9 +227,18 @@ void compound() {
 // R17. <Assign> ::= <Identifier> = <Expression> ;
 void assign() {
     rule("<Assign> -> <Identifier> = <Expression> ;");
-    expectIdentifier();
-    expectSym("=", "after the identifier in an assignment");
+    std::string name = expectIdentifier();
+    std::string type;
+    int address = get_address(name, type);
+    if(address < 0) {
+        semanticFail("Undeclared identifier '" + name + "'");
+    }
+    expectSym("=", "after the identifier in an asignment");
     expression();
+    if(expressionType != type) {
+        semanticFail("Cannot assign " + expressionType + " to " + type + " identifier '" + name + "'");
+    }
+    gen_instr("POPM", std::to_string(address));
     expectSym(";", "at the end of assignment");
 }
 
@@ -220,6 +249,7 @@ void ifStatement() {
     expectSym("(", "after 'if'");
     condition();
     expectSym(")", "after the condition");
+    ifJumps.push_back(conditionJump);
     statement();
     ifPrime();
 }
@@ -228,12 +258,21 @@ void ifStatement() {
 void ifPrime() {
     if(isKw("fi")) {
         rule("<If Prime> -> fi");
+        back_patch(ifJumps.back(), instr_address);
+        ifJumps.pop_back();
+        gen_instr("LABEL");
         advance();
     } else if (isKw("else")) {
         rule("<If Prime> -> else <Statement> fi");
         advance();
+        int jumpOverElse = gen_instr("JUMP");
+        back_patch(ifJumps.back(), instr_address);
+        ifJumps.pop_back();
+        gen_instr("LABEL");
         statement();
         expectKw("fi");
+        back_patch(jumpOverElse, instr_address);
+        gen_instr("LABEL");
     } else {
         fail("'fi' or 'else'");
     }
@@ -242,18 +281,5 @@ void ifPrime() {
 // R19. <Return> ::= return <Return Prime>
 void returnStatement() {
     rule("<Return> -> return <Return Prime>");
-    expectKw("return");
-    returnPrime();
-}
-
-// R19. <Return Prime> ::= ; | <Expression> ;
-void returnPrime() {
-    if(isSym(";")) {
-        rule("<Return Prime> -> ;");
-        advance();
-    } else{
-        rule("<Return Prime> -> <Expression> ;");
-        expression();
-        expectSym(";", "at the end of the return statement");
-    }
+    semanticFail("'return' is not allowed in simplified Rat26F");
 }
