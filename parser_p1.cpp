@@ -14,6 +14,7 @@ Token token;
 std::ifstream inputFile;
 std::ofstream outputFile;
 bool printRules = true;
+std::string currentType; // Assignment 3: type from the latest <Qualifier> used by ids() when inserting symbols
 
 // Lexer token types
 static bool isEOF(const Token &t) { return t.type == "eof"; }
@@ -74,6 +75,17 @@ static void syntaxError(const std::string &expected, const std::string &rule) {
     std::exit(1);
 }
 
+// semantic error handling (symbol table and type errors)
+[[noreturn]] void semanticError(const std::string &message) {
+    std::string msg = "Semantic error at line " + std::to_string(currentLine()) + ": " + message;
+    std::cerr << msg << "\n";
+    if (outputFile.is_open()) {
+        outputFile << "\n" << msg << "\n";
+        outputFile.flush();
+    }
+    std::exit(1);
+}
+
 // expected lexeme
 static void expectLexeme(const char *lex, const std::string &rule) {
     if (!lexemeIs(lex)) {
@@ -93,10 +105,16 @@ static void expectIdentifier(const std::string &rule) {
 // R1. <Rat26F> ::= <Opt Function Definitions> @ <Opt Declaration List> @ <Statement List>
 void rat26f()
 {
+    /* --- Function declarations not used in simplified Rat26F for Assignment 3 ---
     printRule("<Rat26F> -> <Opt Function Definitions> @ <Opt Declaration List> @ <Statement List>");
-    
     optFunctionDefinitions();
     expectLexeme("@", "<Rat26F> (separator after function definitions)");
+    */
+    printRule("<Rat26F> -> @ <Opt Declaration List> @ <Statement List>");
+    if (lexemeIs("function")) {
+        semanticError("Function definitions are not allowed in simplified Rat26F");
+    }
+    expectLexeme("@", "<Rat26F> (separator before declaration list)");
     optDeclarationList();
     expectLexeme("@", "<Rat26F> (separator after declaration list)");
     statementList();
@@ -194,10 +212,15 @@ void qualifier()
 {
     if (lexemeIs("integer")) {
         printRule("<Qualifier> -> integer");
+        currentType = "integer";
     } else if (lexemeIs("boolean")) {
         printRule("<Qualifier> -> boolean");
+        currentType = "boolean";
     } else if (lexemeIs("real")) {
+        /* --- 'real' is not allowed in simplified Rat26F for Assignment 3 ---
         printRule("<Qualifier> -> real");
+        */
+        semanticError("Type 'real' is not allowed in simplified Rat26F");
     } else {
         syntaxError("'integer', 'boolean' or 'real'", "<Qualifier>");
     }

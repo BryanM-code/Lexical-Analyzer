@@ -24,6 +24,8 @@ void print_tables(std::ostream& out);
 extern int instr_address;        // next instruction number
 extern std::string expressionType;
 extern int conditionJump;        // jump emitted by the last condition
+extern std::string currentType; // type of declaration being parsed (set by qualifier())
+[[noreturn]] void semanticError(const std::string& message); // symbol table / type error, prints line number and exits
 
 // ---- Person 1: R1 - R10 (parser_p1.cpp) ----
 void rat26f();                    // R1
